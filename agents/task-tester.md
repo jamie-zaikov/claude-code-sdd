@@ -153,6 +153,9 @@ for lack of memory, and writes the record. On Windows start it with `py -3` (or 
 - A suite run can take longer than the 600 s limit of a foreground command. Run
   `sdd-test-run.py` as a background command and wait for its completion notice, or give the
   command a timeout above the expected run time. Never let the harness kill it mid-run.
+- Pass `--heartbeat <your status file>` on every run. A full LAW suite takes over 20 minutes, and
+  the tool then refreshes the status file's modification time every 60 s, so the orchestrator
+  never reads the run as a stall.
 - Results: `PASS` (exit 0), `FAIL` (exit 1), configuration error (exit 2: for example `tech.md`
   has no `Test command:` line — report it as a blocker with the message, never run pytest by hand
   in its place), `MEMORY` (exit 3: a worker or the serial run was killed for lack of memory —
