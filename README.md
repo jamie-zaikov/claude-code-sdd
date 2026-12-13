@@ -35,6 +35,8 @@ tools/                    # Mechanical checks the agents run (installed to ~/.cl
   sdd-context-pack.py     # One task's cited spec text + a NOT FOUND list, instead of the whole folder
   sdd-overlap.py          # Level 1 stage overlap: speculative worktree for task N+1 during N's reviews
   sdd-tree-hash.py        # Working-tree identity for suite records (temporary index, .specs/ excluded)
+  sdd-test-run.py         # Affected-tests or full-suite run sized to free memory; one run per host
+  sdd_host.py             # Host facts for test runs: cores, free memory (macOS/Linux/Windows), lock
   sdd-findings.py         # One findings index (orchestrator-only writer) + in-attempt repair check
   sdd-wave.py             # Two-task wave: isolated worktrees, combined candidate, land/unland/adopt
 

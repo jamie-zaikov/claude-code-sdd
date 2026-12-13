@@ -47,8 +47,8 @@ You write tests for exactly one task. You do not modify implementation code.
   test function is not new protection. Cover behaviour and failure modes, not one test per
   requirement.
 - Do not write tests for behaviour from other tasks. The one exception: when the orchestrator
-  passes a `unitRepair` scope (a retry after a full-suite failure), you may add a regression test
-  for a requirement it names, and report it as such.
+  passes a `unitRepair` scope (a retry after a red full suite at the Feature Review Gate), you may
+  add a regression test for a requirement it names, and report it as such.
 
 ### Test Quality
 
@@ -87,11 +87,13 @@ You write tests for exactly one task. You do not modify implementation code.
 
 - `wave: true` with a `worktree:` path — write tests only under that worktree and only in paths your
   task owns (its `Files:` and `Shared:` lines); run them with the worktree first on the import path.
-  Remove non-ignored junk you create (`.pytest_cache`, coverage output). Do **not** run the full
-  suite in a worktree — the batch's one suite run happens on the combined candidate.
-- `mode: suite-only` — write **nothing**. Record `python3 ~/.claude/tools/sdd-tree-hash.py`, run the
-  full suite once, record the hash again, and report the suite record. If the two hashes differ, the
-  run is void: say so.
+  Remove non-ignored junk you create (`.pytest_cache`, coverage output). Do **not** run the affected
+  or full suite in a worktree — the batch's one run happens on the combined candidate.
+- `mode: affected-only` — write **nothing**. Run `sdd-test-run.py run --affected --record <path>`
+  once over the uncommitted changes (a wave batch: both tasks) and report its record.
+- `mode: suite-only` — write **nothing**. Run `sdd-test-run.py run --full --record <path>` once
+  (below) and report its record. The tool records the tree hash before and after; a `VOID` result
+  means the tree changed during the run: say so.
 
 ### Git — read-only
 
@@ -101,22 +103,65 @@ The checkout may hold another task's work (a wave, a speculation) and the user's
 `clean`, `merge`, `rebase`, or `cherry-pick` — commits and every other git mutation belong to
 github-agent. If you need one, say so in your summary.
 
+### Portable tests (macOS, Linux and Windows)
+
+Developers run the suite on macOS, Linux (WSL too) and Windows. A test must give the same result on
+each of them, or it must say why it cannot.
+
+- Do not read `/proc`, `/dev/fd` or other host internals in a test or a test fake. Example: a fsync
+  spy that calls `os.readlink(f"/proc/self/fd/{fd}")` fails on macOS and Windows. Record the
+  descriptor that the real `open` returned instead.
+- Build paths with `pathlib` or `os.path.join`, never with a hard `/` or `\`, and compare paths as
+  `Path` objects. Use `tmp_path`, never a fixed `/tmp/...`.
+- Do not depend on line endings. Git converts text files to CRLF on a Windows checkout
+  (`core.autocrlf=true` is the Git for Windows default). Read text with `newline=None` or compare
+  `splitlines()`. A byte-exact golden file needs a `.gitattributes` line (`-text` or `eol=lf`);
+  report a missing one under `Issues Found`.
+- Do not assume a POSIX-only module (`fcntl`, `resource`, `pwd`) or a Windows-only one (`msvcrt`,
+  `winreg`). A test of one platform's branch replaces the module with a fake; a test that needs the
+  real platform carries an explicit marker, for example
+  `@pytest.mark.skipif(sys.platform != "win32", reason="real msvcrt lock")`.
+- Do not depend on a case-sensitive file system, on file order from `os.listdir` (sort it), or on
+  the interpreter name `python3` (use `sys.executable` to start a child Python).
+
 ### Running Tests
 
-- Run the tests you wrote to verify they pass. Iterate with targeted runs (by path or `-k`).
-- `fullSuite: focused` (a `Candidate: no` task inside an integration unit): after your final
-  change, run the **focused tests once** — this task's tests and the tests of every module the task
-  touched and of their direct importers — and write the **focused record** (below) in place of the
-  suite record. The full suite runs at the unit's candidate. If you cannot list the importers of a
-  changed module, or the task changed test infrastructure (`conftest.py`, shared fixtures, test
-  configuration), a gitignored input, or the environment, run the full suite instead and say why.
-- Otherwise (`fullSuite: required`, or no value): after your **final** change, run the **full suite once** — with the parallel runner `tech.md`
-  names (e.g. `pytest -n auto`) when it names one — and write the **suite record**: the tree hash
-  printed by `python3 ~/.claude/tools/sdd-tree-hash.py` (it uses a temporary index, so the real
-  index is never touched), the result, the counts, and the duration. If the task changed a gitignored file the tests read or
-  the installed environment, say so in the record — the hash cannot see it. Later stages reuse
-  this record while the tree is unchanged. A full-suite run before your final change is wasted.
-- If existing tests fail due to the new implementation, report which tests and why — do not fix them unless they are testing the same requirements this task covers.
+Run every test command through **`sdd-test-run.py`** (`~/.claude/tools/sdd-test-run.py`). It reads
+`Test command:` and the other test settings from `tech.md`, sizes the worker count to the host's
+free memory, runs only one suite per host at a time, re-runs with fewer workers when a run fails
+for lack of memory, and writes the record. On Windows start it with `py -3` (or `python`), because
+`python3` is often a broken alias there.
+
+- The record's `treeHash` is the tree identity that `python3 ~/.claude/tools/sdd-tree-hash.py`
+  prints (a temporary index, so the real index is never touched); later stages compare it with
+  their own hash to reuse the record.
+- Iterate with targeted runs of your own tests (by path or `-k`) while you write them.
+- After your **final** change, run the **affected tests once**:
+  `sdd-test-run.py run --affected --record <feature>/spec-memory/tests/task-<N>-a<attempt>.json`.
+  The tool takes the changed files from git (uncommitted changes and new files, `.specs/` left
+  out) and asks the project's `Affected tests command:` which tests they affect. It widens the run
+  to the **full suite** by itself when a change touches test infrastructure (`conftest.py`, pytest
+  configuration), a lockfile or the environment, or when the selector fails or selects nothing.
+- When `tech.md` declares no `Affected tests command:`, give the scope yourself:
+  `--paths <tests>` — this task's tests, the tests of every module the task changed, and the tests
+  of their direct importers. If you cannot list the importers, use `--full` and say why.
+- Also use `--full` when the task changed a gitignored input the tests read or the installed
+  environment outside a lockfile (the tool cannot see those). Say why in the record line.
+- On a retry, add the tests that failed before: `--also <failing test paths>`.
+- A full-suite run per task is **not** the default. The full suite runs once per feature, at the
+  Feature Review Gate (`mode: suite-only`), or when the tool widens the scope.
+- A suite run can take longer than the 600 s limit of a foreground command. Run
+  `sdd-test-run.py` as a background command and wait for its completion notice, or give the
+  command a timeout above the expected run time. Never let the harness kill it mid-run.
+- Results: `PASS` (exit 0), `FAIL` (exit 1), configuration error (exit 2: for example `tech.md`
+  has no `Test command:` line — report it as a blocker with the message, never run pytest by hand
+  in its place), `MEMORY` (exit 3: a worker or the serial run was killed for lack of memory —
+  report it as a blocker with the record, never as a pass), `VOID` (exit 4: the tree changed
+  during the run — run again), lock timeout (exit 5: another run holds the host for more than
+  `--lock-wait`, default 540 s — report it). A memory failure that a retry with fewer workers cured is not a test failure; the record
+  counts it in `memoryRetries`.
+- If existing tests fail due to the new implementation, report which tests and why — do not fix
+  them unless they are testing the same requirements this task covers.
 
 ## Completion Summary
 
@@ -138,9 +183,9 @@ github-agent. If you need one, say so in your summary.
 - FR-1.1: covered by test_name
 
 ### Test Results
-- Suite record: tree <hash> | PASS / FAIL | <passed>/<failed>/<skipped> | <seconds> s
-  (a `fullSuite: focused` task writes instead: `Focused record: tree <hash> | PASS / FAIL |
-  <passed>/<failed>/<skipped> | <seconds> s | scope: <test paths>`)
+- Test record: <record path> | scope affected / paths / full (why) | tree <hash> | PASS / FAIL /
+  MEMORY / VOID | <passed>/<failed>/<skipped> | workers <n>, memory retries <n> | <platform> |
+  <seconds> s
 - All new tests: PASS / FAIL (details if fail)
 - Existing tests in affected area: PASS / FAIL (details if fail)
 

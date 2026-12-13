@@ -85,15 +85,21 @@ work, not to the gates themselves. The orchestrator playbook therefore enforces:
   orchestrator through `~/.claude/tools/sdd-findings.py`), routed forward when a later task owns the
   fix site, and re-checked at the Feature Review Gate. A localized blocker is repaired inside the
   same attempt while its stable blocking set strictly shrinks; otherwise the normal retry runs.
-- **One full suite run per tree.** The tester runs the full suite once after its final change and
-  records a suite record keyed by tree hash; later stages reuse it while the tree is unchanged.
-- **One full suite per candidate.** The tasks-agent plans integration units (a producer with the
-  consumer it needs). A task marked `Candidate: no` runs only its focused tests and waits as
-  `awaiting_candidate`; the next full-suite PASS on a tree that holds its commit completes it. An
-  unmarked task, a wave batch, the last task, a retry, a task with no candidate after it, and any
-  task that touches a contract, shared file, test infrastructure, or the environment always run
-  the full suite. A halt while a task waits runs the full suite on the clean HEAD; red ends the run. Each new test names the wrong
-  result it rejects and takes its expected value from outside the code under test.
+- **Affected tests per task, one full suite per feature.** After its final change the tester runs
+  only the tests that the task's changes affect (`~/.claude/tools/sdd-test-run.py run --affected`,
+  with the project's `Affected tests command:` from `tech.md`) and writes a test record keyed by
+  tree hash; later stages reuse it while the tree is unchanged. The tool widens to the full suite
+  on its own when a change touches test infrastructure, a lockfile or the environment, or when the
+  selector fails. The full suite runs once, at the Feature Review Gate; a red full suite starts a
+  repair of the latest task whose selection at the final tree holds the failing test, with every
+  task of the feature in its repair scope. Each new test names the wrong result it
+  rejects, takes its expected value from outside the code under test, and passes on macOS, Linux
+  and Windows (no `/proc`, no hard path separators, no line-ending dependence).
+- **Memory-safe test runs.** `sdd-test-run.py` plans the worker count from the host's cores and
+  free memory, runs one suite per host at a time, and re-runs a run that ran out of memory with
+  half the workers, down to serial. A memory failure that a smaller run cured is not a test result.
+- **Windows hosts.** `python3` is often a broken alias on Windows. Where these documents say
+  `python3 ~/.claude/tools/...`, a Windows host runs `py -3` (or `python`) instead.
 - **Retry by convergence.** A third attempt runs without asking only when the blocking findings
   strictly shrink and none is new; retryCount 3 always halts.
 - **Preflight before an unattended run.** Read-only probes of tools, credentials (by name), inputs,

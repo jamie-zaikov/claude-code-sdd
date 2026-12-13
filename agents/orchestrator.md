@@ -273,8 +273,8 @@ rules hold even without the playbook:
   no wave or Level 1 speculation exists and no specialist writer is live; nothing is parked for
   Explore, and no task, overlap or wave launches until the window closes. An `after-task`
   evaluation never edits product code, never reopens or passes a task, and never stands in for a
-  gate or the acceptance probe; an `awaiting_candidate` commit it uses is provisional — Explore
-  never completes it and never replaces its full suite. An explore-stage finding is recorded with
+  gate or the acceptance probe; a committed task it uses has passed only its affected tests —
+  Explore never replaces the feature's full suite. An explore-stage finding is recorded with
   severity at most `medium`; a Critical/High claim is a decision for the user, and only a
   gate's own re-derivation can make it blocking. On the user's revocation, one final `close`
   invocation runs (verified cleanup), then `window.closedAt` and `revoked`; a running or stale
@@ -491,6 +491,11 @@ is present — a missing prerequisite found at 02:00 costs the whole night. Chec
 - **Tools and repo setup:** each CLI the tasks invoke is on `PATH`; `git lfs` is installed and its
   filters are configured when the repo uses LFS; the test command steering names starts and collects
   (e.g. `pytest --collect-only -q`).
+- **Test runner:** `tech.md` has a `Test command:` line; `sdd-test-run.py workers` prints a plan
+  (report the cores, the free memory and the planned workers — one worker on a host that should have
+  more is a gap: raise the free memory or lower `Test worker memory:` now); and `sdd-test-run.py
+  select --changed <one source file>` gives an `affected` scope when `tech.md` declares an `Affected
+  tests command:` (a `full` scope with the reason "selector exit" or "did not start" is a gap).
 - **Credentials, by name only:** each env var the tasks need is **set** (`[ -n "$VAR" ]`, never its
   value), and `gh auth status` succeeds with the scopes the publish point needs (`repo`, PR write).
 - **Inputs:** every file the tasks cite from `input-data/` or steering exists (deck files, fixtures,
@@ -537,14 +542,14 @@ had been invoked. Record the authorization as `overnightAuthorization: { granted
   tree is clean (`git status --porcelain` empty outside `.specs/`) before the next task starts; if it
   is not, stop the run. The next task never inherits a parked task's code.
 - **Which task runs next — mechanical, never guessed.** After a park, a later task may run only
-  when **every task its `Depends:` line names is `complete` or `awaiting_candidate`**. Because each
+  when **every task its `Depends:` line names is `complete`**. Because each
   named task had to meet the same rule, the check is transitive by construction. A task without a
-  `Depends:` line depends on every earlier task, so it runs only when all of them are `complete` or
-  `awaiting_candidate`. Run the qualifying tasks
+  `Depends:` line depends on every earlier task, so it runs only when all of them are `complete`.
+  Run the qualifying tasks
   in `tasks.md` order. When no task qualifies, the run ends.
 - **The end of the run — one rule.** The run ends when no runnable task remains. If every task is
-  `complete` or `awaiting_candidate`, run the **Feature Review Gate** once (its suite settle completes
-  the `awaiting_candidate` tasks first), but **never publish** overnight: record the
+  `complete`, run the **Feature Review Gate** once (its full suite runs first), but **never
+  publish** overnight: record the
   verdict under `featureReview` with `reviewedHead: <git rev-parse HEAD>`, set `publishPending: true` on PASS, and do not ask on FAIL — the
   findings go to the summary. The publish sequence waits for the user's explicit word. Then write
   `spec-memory/overnight-summary.md` with the **Overnight summary template** below.
@@ -567,13 +572,13 @@ sections, in this order, so every morning report reads the same:
 ```
 # Overnight summary — <feature> (<grantedAt> → <stoppedAt>)
 ## Result
-Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: <task list | none>. Stopped because: <all tasks complete | no runnable task | unverified commits | user | off>.
+Tasks: <completed before> → <completed now> of <total>. Stopped because: <all tasks complete | no runnable task | out of memory | user | off>.
 ## Feature review
 <not run (tasks remain) | PASS — publishPending, waits for your word | FAIL — findings below>
 ## Needs you
 <one entry per userApprovalNeeded item: the context, the decision, the choice made and why, each option's effect (the *Asking the User* shape); "none" if empty>
 ## Tasks
-| Task | Commit | Validator | Code review | Security | Suite record (or `focused: <record>`) |
+| Task | Commit | Validator | Code review | Security | Test record (scope, result, platform) |
 ## Deferred
 <one line per deferred task: task, the entry or halt it waits on, parkedRef>
 ## Deferred findings
@@ -619,67 +624,47 @@ Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: 
   different model by `SendMessage` to an earlier executor — a retry is a **fresh** executor
   invocation. A mixed-model build is what produced commits whose attribution trailers disagree.
 
-  **Suite record (one full run per tree).** Pass every stage the feature's **suite record** — the
-  last full-suite result as `{ treeHash, result, counts, durationSeconds }`, where `treeHash` is
-  hash of the working tree printed by `python3 ~/.claude/tools/sdd-tree-hash.py` — computed through
-  a **temporary index**, so the real index is never touched.
-  The tester produces it (Stage 2) after its final change; the executor uses targeted tests while it
-  works. A stage **reuses** the record when its own `treeHash` equals the record's, and runs the full
-  suite itself only when the tree has changed since the record was written. `.specs/` is excluded,
-  so a spec or state-file commit never invalidates the record — except the `.specs/` files that
-  `tech.md` lists under `Suite spec inputs:` (spec files the tests read), which stay in the hash. **An empty hash, or a command that exits
-  non-zero, never matches** — run the full suite. **Limit:** the hash covers tracked and untracked,
-  non-ignored files only. A task that changes a gitignored file the tests read (generated config,
-  `input-data/` fixtures) or the installed environment (`pip install`, a lockfile sync) voids the
-  record — the stage that made the change says so, and the next stage runs the full suite. Use the parallel runner
-  steering declares (e.g. `pytest -n auto`) when `tech.md` names one. The full suite runs at least
-  once per accepted candidate — a candidate task, or a wave batch — after its last change, and at the
-  Feature Review Gate only when no valid record matches the final tree.
-
-  **Candidates (one full suite per integration unit).** A task whose `tasks.md` block has the exact
-  line `**Candidate:** no` is inside an integration unit: its tester runs the **focused tests** (the
-  task's own tests and the tests of every module it touched and of their direct importers) and
-  writes a **focused record**. Every other task — a `Candidate:` line with any other value, or no
-  line at all — is a **candidate**, and its tester runs the full suite as above. A wave batch is
-  always a candidate. Fail closed — pass `fullSuite: required` on a `Candidate: no` task when **any
-  one** of these holds, and the task is then a candidate for this attempt:
-  - the task's last attempt failed, or it is the last task of the feature;
-  - no task after it in `tasks.md` that is not yet `complete` is a candidate (a re-opened task, a
-    resume after a crash);
-  - the task changes a `Contract:` interface, a file on its `Shared:` line, test infrastructure
-    (`conftest.py`, shared fixtures, test configuration), a gitignored input the tests read, or
-    the installed environment;
-  - the executor or the tester cannot list the callers of a module the task changed.
-
-  **Records.** `suiteRecord` holds full-suite runs only. A focused record goes to
-  `taskStatus[N].focusedRecord` and never into `suiteRecord`, so a hash match never reuses a focused
-  run as full-suite evidence. Pass `fullSuite: required | focused` to the tester **and** the
-  validator (the validator accepts a focused record only with `fullSuite: focused`).
-
-  **Waiting and completion.** A `Candidate: no` task that passes every gate is committed as usual
-  but set to `awaiting_candidate`, not `complete`, and is not marked `[x]`. A task that names it on
-  `Depends:` may run (an `awaiting_candidate` task satisfies a dependency, as `complete` does — in
-  the overnight run order, Level 1 overlap and wave eligibility alike). **Any** full-suite PASS on a
-  tree that holds an `awaiting_candidate` task's commit — a candidate's, a wave batch's, a tester's
-  own escalation to the full suite, or the Feature Review Gate's suite settle — sets that task to
-  `complete` and marks it `[x]`, once the task whose tree it is passes every gate. The Feature Review
-  Gate never starts its reviewers while any task is `awaiting_candidate`.
-
-  **A red full suite.** A full-suite failure is a blocking result of the task that ran it, and is
-  handled like any other (in-attempt repair when eligible, then the retry; `retryCount` counts on
-  that task). Its retry report names the failing tests and carries a **`unitRepair` scope** — the
-  `awaiting_candidate` tasks, their files, and their requirements. Pass `unitRepair` to that
-  attempt's executor, tester, validator and reviewers. The executor may fix any file in it — it
-  lists each such file under `Files Changed`, so the commit holds it; the tester may add a
-  regression test for a requirement in it; the validator does not count a change inside it as scope
-  creep; and the validator of each `awaiting_candidate` task whose files it changed re-runs in that
-  attempt's Stage 3. A change outside `unitRepair` stays scope creep. **Fail closed on a halt:** when a task halts while any task is
-  `awaiting_candidate`, HEAD holds code no full suite has passed. Park the halted task as usual, then
-  launch the task-tester with `mode: suite-only` once on the clean HEAD. A PASS sets every
-  `awaiting_candidate` task to `complete`, and the run goes on. A FAIL, or a missing result, **ends the
-  run** — overnight: `Stopped because: unverified commits`; attended: present the failing tests and
-  the `awaiting_candidate` tasks to the user, and wait. On a FAIL no later task starts on that HEAD
-  until the user decides.
+  **Test scope — affected tests per task, one full suite per feature.** A task's tester runs only
+  the tests that the task's changes affect; the full suite runs **once per feature**, at the
+  Feature Review Gate. Every test run goes through `~/.claude/tools/sdd-test-run.py`, the one
+  definition of the selection and of the memory-safe run:
+  - **Affected tests.** After its final change, the tester runs `sdd-test-run.py run --affected`.
+    The tool takes the task's changed files from git and asks the `Affected tests command:` that
+    `tech.md` declares (for example an impact map) which tests they affect. Without that line, the
+    tester names the scope with `--paths` (the task's tests, the tests of the changed modules and
+    of their direct importers). The result is the task's **test record**
+    (`spec-memory/tests/task-<N>-a<attempt>.json`): scope, changed files, selection, tree hash
+    before and after, result, counts, platform, worker count and memory retries.
+  - **Widen to the full suite — fail closed.** The tool itself widens the run to the full suite
+    when a changed file is test infrastructure (`conftest.py`, pytest configuration), global test
+    configuration, a lockfile or a `Full suite triggers:` glob, or when the selector fails,
+    chooses the whole suite or selects nothing. The tester adds `--full` when the task changed a
+    gitignored input the tests read or the installed environment outside a lockfile, or when it
+    cannot list the importers of a changed module. A widened run is a full-suite run and also
+    becomes the **suite record**.
+  - **Retry.** A retry runs the affected tests plus the tests that failed before
+    (`--also <failing tests>`). A retry does not run the full suite unless the tool widens it.
+  - **Memory.** The tool plans the worker count from the host's cores and free memory
+    (`Test worker memory:` and `Test memory reserve:` in `tech.md`), lets only one test run per
+    host go at a time, and re-runs a run that failed for lack of memory with half the workers,
+    down to a serial run. A memory failure that a smaller run cured is not a test result. A
+    `MEMORY` result (even the serial run failed) is a blocker of the stage that ran it, never a
+    PASS: halt the task and report the record; overnight, park the task and record it under
+    `userApprovalNeeded`.
+  - **Records and reuse.** Store the path and summary of each task's test record in
+    `taskStatus[N].testRecord`. `suiteRecord` holds full-suite runs only
+    (`{ treeHash, result, counts, durationSeconds, platform }`), so an affected run is never
+    full-suite evidence. A stage **reuses** a record when its own tree hash (`python3
+    ~/.claude/tools/sdd-tree-hash.py`, computed through a **temporary index**, so the real index
+    is never touched) equals the record's, and runs the tests itself only when the tree has
+    changed. `.specs/` is excluded from the hash, so a spec or state-file commit never invalidates
+    a record — except the `.specs/` files that `tech.md` lists under `Suite spec inputs:` (spec
+    files the tests read), which stay in the hash. **An empty hash, or a command that exits
+    non-zero, never matches.** **Limit:** the hash covers tracked and untracked, non-ignored files
+    only; a change to a gitignored input or the installed environment voids a record by
+    declaration — the stage that made the change says so.
+  - **Completion.** A task whose gates all pass on its test record is `complete`. No task waits
+    for a later full suite.
 
   **After the executor returns — `MATERIAL CHANGE` first.** If the executor's summary contains a
   `MATERIAL CHANGE:` note, stop this task's pipeline before Stage 2: the task is unfinished by
@@ -703,8 +688,8 @@ Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: 
   **Stage 2 — Testing** *(code track only — skipped when `taskProducesApplicationCode: false`)***:**
   Invoke the **task-tester** subagent. Pass it:
   - The context pack path, the steering files, and the executor's completion summary
-  - `fullSuite: required` (a candidate, or a fail-closed case) or `fullSuite: focused` (a
-    `Candidate: no` task) — *Candidates*, above
+  - The test record path (`spec-memory/tests/task-<N>-a<attempt>.json`) and, on a retry, the
+    failing tests for `--also` — *Test scope*, above
 
   **Stages 3–5 — Validation and review, concurrently.** The validator and the reviewers read the
   same tree and are independent, so launch them **in one message**:
@@ -715,9 +700,8 @@ Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: 
     validator's coherence rubric covers per-task coherence, and a second adversarial prose pass is
     the rabbit hole.
 
-  Pass the validator the context pack path, the executor's and tester's summaries, the suite
-  record (or the task's focused record), the task's `fullSuite` value, and the **classification
-  payload**. On `taskProducesApplicationCode: false` it runs
+  Pass the validator the context pack path, the executor's and tester's summaries, the task's
+  test record, the feature's suite record when one exists, and the **classification payload**. On `taskProducesApplicationCode: false` it runs
   artifact-conformance mode (the `Acceptance:` checklist, the render/lint check, the closed coherence
   rubric). The validator confirms spec conformance; it does NOT hunt for bugs or security holes —
   that is the reviewers' job.
@@ -797,10 +781,9 @@ Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: 
 
 - On **pass** — code track: validator PASS *and* **both** reviewers PASS; non-code track: validator
   PASS *and* the security-reviewer PASS (the code-review stage was skipped). Update
-  `taskStatus[N].status = "complete"` (`"awaiting_candidate"` for a task that ran only focused
-  tests — *Candidates*, above), record `codeReview` (`"pass"`, or `"skipped"` on the non-code
-  track) and `securityReview: "pass"`, update `completed` count, mark the task `[x]` in `tasks.md`
-  (an `awaiting_candidate` task waits for its candidate's pass for the count and the mark).
+  `taskStatus[N].status = "complete"`, record `codeReview` (`"pass"`, or `"skipped"` on the
+  non-code track) and `securityReview: "pass"`, update `completed` count, mark the task `[x]` in
+  `tasks.md`.
   Report to user (surface any non-blocking Medium/Low findings for awareness, recorded as deferred
   findings in the index — never fixed in this task) and advance.
   - **GitHub (per-task pass, local-first):** invoke **github-agent** `{ action: commit, message, paths: [<task's changed files>] }` — a **local commit only, no push**. The commit message you author **ends with the fixed trailer line** `SDD-Task: <N>` on its own line, so the commit is machine-attributable to its task. When the session gives a commit-attribution line (e.g. `Co-Authored-By: <the session's model>`), you write it into the message yourself, after `SDD-Task:` — **unless a user instruction (CLAUDE.md, memory, or the user's own words) removes or changes it: the user's rule wins over the session's attribution.** github-agent never adds or edits a trailer. Confirm the returned `commit:` SHA — a report without one is a failed commit. **Record the verdict blocks locally** — write the validator's (and, on the code track, the two reviewers') verbatim, stage-attributed verdicts to the feature's `spec-memory/` as the local audit trail. Nothing is pushed and no PR comment is posted: there is no PR yet. The accumulated verdicts are transcribed to the PR once, at the publish point (Feature Review Gate → PASS).
@@ -815,8 +798,9 @@ Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: 
      Invoke the **task-executor** with `mode: repair` and exactly those findings with their ids (a
      fresh invocation; its status-file attempt number goes up, `retryCount` does not). It makes the
      localized correction only. Record the tree after it as `repairTrees[<r>].after`.
-  3. Re-run the failed stage and every stage whose evidence the correction invalidated: the suite
-     record no longer matches the tree, so the tester runs the suite once (`mode: suite-only`); a
+  3. Re-run the failed stage and every stage whose evidence the correction invalidated: the test
+     record no longer matches the tree, so the tester runs the affected tests once
+     (`mode: affected-only`, with `--also <the tests that failed>`); a
      validator that passed re-runs in full when the corrected files are in its requirements' scope;
      reviewers re-run in `mode: delta` with `previousTree: repairTrees[<r>].before` and
      `currentTree: repairTrees[<r>].after` — a repair round is the one re-invocation that selects
@@ -843,12 +827,12 @@ Tasks: <completed before> → <completed now> of <total>; awaiting a candidate: 
 Stages 3–5 of task N only read its tree, so the next task's executor need not wait for them. When
 Stages 3–5 of task N start on the **code track**, start task N+1's executor speculatively if all of
 these hold: `tech.md` does not say `Stage overlap: off`; N+1 is the next task in order; every task
-its `Depends:` line names (other than N) is `complete` or `awaiting_candidate`; N+1 is not deferred; no speculation is
+its `Depends:` line names (other than N) is `complete`; N+1 is not deferred; no speculation is
 running; and no Explore window is open or requested for this boundary (`before-task-<N+1>` or
 `after-task-<N>` — `playbooks/sdd-explore.md`).
 
 1. **Start.** Invoke **github-agent** `{ action: overlap-start, task: N+1, tree: <the tree hash of
-   N's record — its suite record, or its focused record on a `Candidate: no` task> }`. It runs `python3 ~/.claude/tools/sdd-overlap.py start` and returns the worktree
+   N's test record> }`. It runs `python3 ~/.claude/tools/sdd-overlap.py start` and returns the worktree
    path and the base commit. Record `speculation: { task: N+1, base, worktree, startedAfter: N }`.
 2. **Execute.** Build N+1's context pack, then invoke the **task-executor** with its usual input
    plus `worktree: <path>` and `speculative: true`. It writes code in the worktree only.
@@ -875,25 +859,43 @@ checkout after the land, so no gate ever sees speculative code.
 When `tech.md` declares `Task waves: 2`, read `~/.claude/playbooks/sdd-waves.md` on entry to
 implementation and follow it exactly: it is the one definition of the wave procedure. In short — two
 dependency-ready tasks with disjoint declared sets run in isolated worktrees, are frozen, and land
-as **one combined candidate** in the main checkout; one suite run and every gate of both tasks judge
-that candidate; neither task completes until all pass; a failure falls back to sequence with both
+as **one combined candidate** in the main checkout; one affected-tests run over the changes of both
+tasks and every gate of both tasks judge that candidate; neither task completes until all pass; a failure falls back to sequence with both
 patches kept. Two rules hold here even without the playbook: **no Level 1 speculation while a wave
 exists, and no wave task is parked with `park`**; and on resume run `python3
 ~/.claude/tools/sdd-wave.py status` before anything else.
 
 ### Feature Review Gate (runs automatically after the last task completes, before `complete`)
 
-Once every task is `complete` or `awaiting_candidate`, do NOT jump straight to `complete`. Run one whole-feature review pass
+Once every task is `complete`, do NOT jump straight to `complete`. Run one whole-feature review pass
 first — the only stage that sees how the tasks compose. Set `phase` to `feature-review` and invoke the
-**code-reviewer** and **security-reviewer** subagents in `feature` mode, **concurrently**. First
-settle the suite: compute `sdd-tree-hash.py` for the final tree; when it equals the suite record's
-`treeHash` and no stage declared a changed gitignored input or environment since, the record is the
-feature's suite result — **do not run the suite again**. Otherwise launch the task-tester with
-`mode: suite-only` once and use its record. A PASS sets every `awaiting_candidate` task to
-`complete`; a FAIL re-opens the last `awaiting_candidate` task with `fullSuite: required` and the
-failing tests as its retry input — a retry, so its `retryCount` goes up and the convergence rule and
-the cap apply; overnight, the run goes on with that task. The reviewers start only when no task is
-`awaiting_candidate`. Pass each reviewer:
+**code-reviewer** and **security-reviewer** subagents in `feature` mode, **concurrently**.
+
+**First, the feature's one full suite.** Compute `sdd-tree-hash.py` for the final tree. When it
+equals the suite record's `treeHash` (a widened task run on this exact tree) and no stage declared a
+changed gitignored input or environment since, the record is the feature's suite result — **do not
+run the suite again**. Otherwise launch the task-tester with `mode: suite-only` once
+(`sdd-test-run.py run --full`) and use its record. The reviewers start only after a PASS.
+
+**A red full suite — find the likely cause, then repair it.** A test that first fails in the full
+suite is usually one that the breaking task's own selection missed, so the old test records are not
+evidence of the cause. Find **suspects** at the final tree instead: for each task, list the files
+of its commits (each commit whose message ends `SDD-Task: <N>`; `git show --name-only --format=
+<commit>`) and run `sdd-test-run.py select --changed <those files>`. A task whose selection now holds
+a failing test file, or widens to the full suite, is a suspect. The repair is a retry of the
+**latest suspect** — the **last** task when there is no suspect — with the failing tests as its
+retry input (`--also`) and a **`unitRepair` scope** that holds **every task of the feature**, their
+files and their requirements, with the suspects named first. It counts on `featureRepairCount`
+(top level), not on the task's `retryCount`, so a task that needed retries before can still be
+repaired; the convergence rule and the cap of three apply to `featureRepairCount`. Pass
+`unitRepair` to that attempt's executor, tester, validator and reviewers: the executor may fix any file in it and
+lists each such file under `Files Changed`; the tester may add a regression test for a requirement
+in it; the validator does not count a change inside it as scope creep. A change outside `unitRepair`
+stays scope creep. After the repair passes its gates, run this step again. Overnight, the run goes
+on with that task. A `MEMORY` result is not a red suite: report it to the user (overnight: `Stopped
+because: out of memory`) with the record and the worker plan.
+
+Pass each reviewer:
 - The feature name and directory
 - `modularity: enforced` or `modularity: not-enforced` (as for the per-task reviews)
 - The open and routed findings from the index (`sdd-findings.py list --status open,routed`) — the
@@ -1154,9 +1156,10 @@ index lives in `spec-memory/findings.jsonl`, never in this file), `prototypeAuth
 (top level: `{ tasks, base, attempt }` while a wave exists), `repairTrees` (per task),
 `blockingHistory` (per
 attempt: the blocking count and the finding identities), `convergenceRetry`, `parkedRef`,
-`deferredBy`, `retryResetBy`, and `attemptTrees` and `focusedRecord` (per task); `suiteRecord`, `preflight`, `overnightAuthorization`,
-`userApprovalNeeded`, `publishPending`, `modularity`, `invocations`, and `speculation` (top level). `taskStatus[N].status` takes exactly one of
-`pending`, `in_progress`, `awaiting_candidate`, `complete`, or `deferred`. Use these exact names — a key spelled differently in each feature
+`deferredBy`, `retryResetBy`, and `attemptTrees` and `testRecord` (per task); `suiteRecord`, `preflight`, `overnightAuthorization`,
+`userApprovalNeeded`, `publishPending`, `featureRepairCount`, `modularity`, `invocations`, and `speculation` (top level). `taskStatus[N].status` takes exactly one of
+`pending`, `in_progress`, `complete`, or `deferred`. An older state file's `awaiting_candidate`
+reads as `complete`, and its `focusedRecord` as `testRecord`. Use these exact names — a key spelled differently in each feature
 breaks resume and status.
 
 **Size limit — the state file is an index, not a log.** Every stage reads `.spec-state.json`, so
