@@ -52,11 +52,12 @@ overlap or wave launches**. A `before-task-<N>` window is requested before task 
 speculatively: when the user has asked for one, do not start N's overlap. `HEAD` is the base of
 every attempt; record it in the window.
 
-**Provisional commits.** A clean HEAD may hold `awaiting_candidate` commits (Phase B: committed,
-not yet covered by a full suite). A window on that HEAD records them under `window.provisional`
-and in the brief; an attempt may use them, but Explore never completes them, never replaces their
-full suite, and needs no extra full suite to open. If a later candidate repair changes them, the
-observations that depended on them are re-assessed before Promote relies on them.
+**Provisional commits.** A clean HEAD holds committed tasks that passed their affected tests only;
+the feature's full suite runs at the Feature Review Gate. A window on that HEAD records them under
+`window.provisional` and in the brief; an attempt may use them, but Explore never replaces the
+full suite and needs no extra full suite to open. If a later repair (a red full suite at the
+Feature Review Gate) changes them, the observations that depended on them are re-assessed before
+Promote relies on them.
 
 ## 2. The grant — `exploreAuthority`, asked once, wide, never inferred
 

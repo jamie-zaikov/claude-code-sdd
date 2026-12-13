@@ -118,11 +118,11 @@ class PlaybookScopeAndWhenTest(Base):
         self.lacks(self.play, r"(may|can) open while a (wave|speculation)", "window during a wave")
 
     def test_provisional_commits(self):
-        self.near(self.play, "provisional", r"Provisional commits", r"`awaiting_candidate`", r"`window.provisional`",
-                  r"never completes them", r"never replaces their\s+full suite", r"needs no extra full suite to open",
-                  r"re-assessed", window=400)
-        self.lacks(self.play, r"(Explore|window) (completes|may complete) (them|an `awaiting_candidate`)",
-                   "Explore completes a candidate")
+        self.near(self.play, "provisional", r"Provisional commits", r"passed their affected tests only",
+                  r"`window.provisional`", r"Explore never replaces the\s+full suite",
+                  r"needs no extra full suite to open", r"re-assessed", window=500)
+        self.lacks(self.play, r"(Explore|window) (runs|replaces|may replace|counts as) the (feature's )?full suite",
+                   "Explore stands in for the full suite")
 
 
 class PlaybookGrantTest(Base):
@@ -495,7 +495,7 @@ class ExplorerAgentTest(Base):
                      r"`budget`", r"`cadence`", r"`decisions\[\]`", r"`attemptsBefore`"):
             self.near(self.explorer, f"grant item {item}", r"verbatim from `exploreAuthority`", item, window=500)
         self.near(self.explorer, "windows", r"`before-feature`", r"`before-task-<N>`", r"`after-task-<N>`", window=200)
-        self.near(self.explorer, "provisional", r"`awaiting_candidate` tasks that HEAD holds", r"provisional")
+        self.near(self.explorer, "provisional", r"committed tasks on that HEAD have passed their affected tests only")
         self.near(self.explorer, "kinds", r"`attempt`", r"attempt id", r"`recover`", r"same attempt id, no new hypothesis",
                   r"`close`", r"invocation number", window=300)
         self.near(self.explorer, "missing", r"grant that is missing", r"is a stop", r"write nothing to a live system",
@@ -548,8 +548,8 @@ class ExplorerAgentTest(Base):
         for term in (r"never edit\s+product code", r"never reopen or pass the task",
                      r"never stand in for a gate or the acceptance\s+probe"):
             self.near(self.explorer, f"eval {term}", term)
-        self.near(self.explorer, "provisional", r"`awaiting_candidate`\) commit is an intermediate baseline",
-                  r"never treat a simulation result as its full suite")
+        self.near(self.explorer, "provisional", r"committed task is an intermediate baseline",
+                  r"never\s+treat a simulation result as the feature's full suite")
 
     def test_scrub_covers_every_file_and_command_fields(self):
         self.near(self.explorer, "scrub", r"Scrub before you write", r"log, ledger, manifest, brief",
@@ -695,10 +695,10 @@ class OrchestratorTest(Base):
                   r"no wave or Level 1 speculation exists", r"no specialist writer is live", r"nothing is parked",
                   r"no task, overlap or wave launches until the window closes", window=400)
         for term in (r"evaluation never edits product code", r"never\s+reopens or passes a task",
-                     r"never stands in for a\s+gate or the acceptance probe", r"never completes it",
-                     r"never replaces its full suite"):
+                     r"never stands in for a\s+gate or the acceptance probe",
+                     r"Explore never replaces the feature's full suite"):
             self.near(self.orch, f"between {term}", term)
-        self.near(self.orch, "provisional", r"`awaiting_candidate` commit it uses is provisional")
+        self.near(self.orch, "provisional", r"committed task it uses has passed only its affected tests")
 
     def test_level_one_and_waves_yield_to_a_window(self):
         self.near(self.orch, "level 1", r"start task N\+1's executor speculatively", r"no Explore window is open or requested",

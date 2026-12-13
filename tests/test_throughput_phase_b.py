@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Prose-contract tests for pipeline-throughput Phase B.
 
-Phase B moves the full suite from every task to every candidate (the task that closes an
-integration unit), plans integration units, and adds a test-quality rule for the tester. Each pin
+Phase B (revised by the tester-affected-tests change): each task runs only its affected tests
+through `sdd-test-run.py`; the full suite runs once per feature, at the Feature Review Gate; a red
+full suite is attributed to a task from the test records. It also plans integration units and adds
+a test-quality rule for the tester. Each pin
 names a rule's key words and direction (`prose.near` refuses a negated match), so a pin goes RED
 when the rule is removed or inverted and stays GREEN when it is reworded or re-wrapped. Run:
     python3 -m unittest tests.test_throughput_phase_b -v
@@ -43,103 +45,90 @@ class Base(unittest.TestCase):
             self.fail(f"{label}: forbidden /{pat}/ present")
 
 
-class CandidateRuleTest(Base):
-    """The orchestrator decides who runs the full suite, and fails closed."""
+class TestScopeRuleTest(Base):
+    """Affected tests per task, one full suite per feature, fail closed to the full suite."""
 
-    def test_only_the_exact_no_line_skips_the_full_suite(self):
-        self.near(self.orch, "marker", r"exact\s+line `\*\*Candidate:\*\* no`", r"focused tests")
-        self.near(self.orch, "default", r"any other value, or no line at all", r"is a \*\*candidate\*\*",
-                  r"full suite")
-        self.near(self.orch, "wave", r"wave batch\s+is\s+(always\s+)?a\s+candidate")
+    def test_tasks_run_affected_tests_not_the_full_suite(self):
+        self.near(self.orch, "rule", r"affected tests per task, one full suite per feature")
+        self.near(self.orch, "tool", r"`sdd-test-run.py run --affected`", r"`Affected tests command:`")
+        self.near(self.orch, "once per feature", r"full suite runs \*\*once per feature\*\*",
+                  r"Feature Review Gate")
+        self.lacks(self.orch, r"full suite runs at least\s+once per accepted candidate",
+                   "old per-candidate full suite")
 
-    def test_fail_closed_cases_force_the_full_suite(self):
-        self.near(self.orch, "fail closed", r"Fail closed", r"`fullSuite: required`",
-                  r"`Candidate: no` task when \*\*any\s+one\*\* of these holds", r"candidate for this attempt")
-        self.lacks(self.orch, r"only when all of these hold", "fail-closed quantifier inverted")
-        for case in (r"last attempt failed", r"last task of the feature",
-                     r"no task after it in `tasks.md` that is not yet `complete` is a candidate",
-                     r"`Contract:` interface", r"`Shared:` line", r"test infrastructure",
-                     r"gitignored input", r"installed environment", r"cannot list the callers"):
-            self.near(self.orch, f"fail-closed case {case}", r"`Candidate: no` task when \*\*any\s+one\*\*", case,
-                      window=900)
+    def test_the_selection_fails_closed_to_the_full_suite(self):
+        self.near(self.orch, "widen", r"Widen to the full suite — fail closed")
+        for case in (r"test infrastructure", r"(?<!outside )a lockfile", r"`Full suite triggers:`",
+                     r"selector fails", r"selects nothing", r"gitignored input",
+                     r"installed environment", r"cannot list the importers"):
+            self.near(self.orch, f"widen case {case}", r"Widen to the full suite", case, window=900)
 
-    def test_a_focused_record_is_never_full_suite_evidence(self):
-        self.near(self.orch, "records", r"`suiteRecord`", r"full-suite runs only",
-                  r"`taskStatus\[N\]\.focusedRecord`", r"never (into|in|to) `suiteRecord`")
-        self.near(self.orch, "validator payload", r"`fullSuite: required \| focused`",
-                  r"the tester \*\*and\*\* the\s+validator")
-        self.near(self.orch, "stage 3", r"Pass the validator", r"the task's `fullSuite` value")
+    def test_an_affected_record_is_never_full_suite_evidence(self):
+        self.near(self.orch, "records", r"`suiteRecord` holds full-suite runs only",
+                  r"affected run is never\s+full-suite evidence")
+        self.near(self.orch, "test record", r"`taskStatus\[N\]\.testRecord`")
 
-    def test_a_focused_task_waits_for_a_full_suite(self):
-        self.near(self.orch, "awaiting", r"set to `awaiting_candidate`, not `complete`",
-                  r"not marked `\[x\]`")
-        self.near(self.orch, "completion", r"\*\*Any\*\* full-suite PASS on a\s+tree that holds",
-                  r"`awaiting_candidate` task's commit", r"sets that task to\s+`complete`")
-        self.lacks(self.orch, r"focused (record )?PASS[^.]{0,80}(covers|completes|sets)",
-                   "focused run completes a task")
+    def test_a_memory_failure_is_a_blocker_never_a_pass(self):
+        self.near(self.orch, "memory", r"`MEMORY` result", r"blocker", r"never a\s+PASS")
+        self.near(self.orch, "halving", r"half the workers", r"serial")
 
-    def test_an_awaiting_task_satisfies_a_dependency(self):
-        self.near(self.orch, "predicate", r"`awaiting_candidate` task", r"satisf(ies|y) (a|any|each) dependency",
-                  r"overnight", r"Level 1", r"wave")
-        self.near(self.orch, "park order", r"every task its `Depends:` line names is `complete` or\s+`awaiting_candidate`")
-        self.near(self.orch, "level 1", r"names \(other than N\) is `complete` or `awaiting_candidate`")
-        self.near(read("playbooks/sdd-waves.md"), "waves", r"dependency-ready", r"`complete` or\s+`awaiting_candidate`")
+    def test_feature_review_runs_the_one_full_suite_first(self):
+        self.near(self.orch, "settle", r"the feature's one full suite", r"`mode: suite-only` once",
+                  r"reviewers start only after a PASS", window=900)
+        self.near(self.orch, "reuse", r"equals the suite record's\s+`treeHash`", r"do not\s+run the suite again")
 
-    def test_feature_review_settles_then_waits(self):
-        self.near(self.orch, "review blocked", r"Feature Review\s+Gate never starts its reviewers",
-                  r"`awaiting_candidate`")
-        self.near(self.orch, "settle completes", r"`mode: suite-only` once and use its record", r"PASS sets every\s+`awaiting_candidate` task to\s+`complete`")
-        self.near(self.orch, "settle red", r"FAIL re-opens the last `awaiting_candidate` task",
-                  r"`fullSuite: required`", r"`retryCount` goes up", r"run goes on with that task",
-                  window=300)
-        self.near(read("playbooks/sdd-waves.md"), "wave completes", r"mark both complete",
-                  r"every `awaiting_candidate` task")
+    def test_a_red_full_suite_finds_suspects_and_repairs_with_the_whole_feature(self):
+        # rejects: blaming the task whose selection ran the test green (the old records)
+        self.near(self.orch, "not evidence", r"old test records are not\s+evidence of the cause")
+        self.near(self.orch, "suspects", r"`sdd-test-run.py select --changed <those files>`",
+                  r"selection now holds\s+a failing test file", window=300)
+        self.near(self.orch, "owner", r"\*\*latest suspect\*\*", r"\*\*last\*\* task when there is no suspect")
+        self.near(self.orch, "scope", r"holds \*\*every task of the feature\*\*")
+        self.near(self.orch, "counter", r"counts on `featureRepairCount`", r"not on the task's `retryCount`",
+                  r"cap of three apply to `featureRepairCount`", window=300)
 
-    def test_a_red_full_suite_is_a_blocking_result(self):
-        self.near(self.orch, "red suite", r"full-suite failure is a blocking result", r"in-attempt repair",
-                  r"`retryCount` counts on\s+that task")
-        self.near(self.orch, "unit fix", r"executor may fix any file in it", r"`Files Changed`",
-                  r"validator of each `awaiting_candidate` task whose files it changed\s+re-runs",
-                  r"in that attempt's Stage 3")
+    def test_repairs_rerun_affected_tests_not_the_full_suite(self):
+        # rejects: a full suite per repair round
+        self.near(self.orch, "in-attempt", r"tester runs the affected tests once", r"`mode: affected-only`")
+        self.near(read("playbooks/sdd-waves.md"), "wave repair", r"affected tests run once more",
+                  r"`mode: affected-only`")
 
-    def test_a_halt_on_unverified_commits_ends_the_run(self):
-        self.near(self.orch, "halt", r"Fail closed on a halt", r"`mode: suite-only`", r"clean HEAD",
-                  r"PASS sets every\s+`awaiting_candidate` task to `complete`", window=300)
-        self.near(self.orch, "halt red", r"Fail closed on a halt", r"FAIL", r"\*\*ends the\s+run\*\*",
-                  r"attended", r"wait", window=500)
-        self.near(self.orch, "no later task", r"no later\s+task\s+(starts|runs)", r"on that HEAD", r"user decides")
-        self.lacks(self.orch, r"attended: [^.]{0,80}continue with the next task", "attended continues")
-        self.near(self.orch, "summary", r"Stopped because:", r"unverified commits")
+    def test_a_retry_adds_the_failing_tests(self):
+        self.near(self.orch, "retry scope", r"A retry runs the affected tests plus the tests that failed before")
+        self.near(self.tester, "tester retry", r"On a retry", r"`--also")
 
-    def test_the_pass_branch_writes_awaiting_for_a_focused_task(self):
-        self.near(self.orch, "pass branch", r"`taskStatus\[N\]\.status = \"complete\"`",
-                  r"`\"awaiting_candidate\"` for a task that ran only focused\s+tests")
+    def test_no_waiting_state_remains(self):
+        for doc, name in ((self.orch, "orchestrator"), (read("commands/sdd-status.md"), "status"),
+                          (read("commands/sdd-overnight.md"), "overnight"),
+                          (read("playbooks/sdd-waves.md"), "waves"), (self.tasks, "tasks-agent"),
+                          (self.checker, "checker"), (self.validator, "validator"),
+                          (self.executor, "executor"), (self.tester, "tester")):
+            self.lacks(doc, r"(set to|is|are) `awaiting_candidate`", f"{name} waiting state")
+        self.near(self.orch, "vocabulary", r"`pending`, `in_progress`, `complete`, or `deferred`")
+        self.near(self.orch, "old state", r"older state file's `awaiting_candidate`\s+reads as `complete`")
 
-    def test_either_agent_can_force_the_full_suite(self):
-        self.near(self.orch, "callers", r"the executor or the tester cannot list the callers")
-
-    def test_status_vocabulary_has_the_new_state(self):
-        self.near(self.orch, "vocabulary", r"`in_progress`, `awaiting_candidate`, `complete`")
-        self.near(read("commands/sdd-status.md"), "status", r"`awaiting_candidate`")
-        self.near(read("commands/sdd-overnight.md"), "overnight status", r"tasks `awaiting_candidate`")
-        self.near(self.orch, "summary line", r"awaiting a candidate:")
-
-    def test_the_tester_is_told_which_suite_to_run(self):
-        self.near(self.orch, "stage 2", r"`fullSuite: required`", r"`fullSuite: focused`",
-                  r"`Candidate: no`")
+    def test_the_tester_gets_the_record_path(self):
+        self.near(self.orch, "stage 2", r"test record path", r"failing tests for `--also`")
 
 
 class TesterTest(Base):
-    def test_focused_mode_runs_neighbours_and_writes_a_focused_record(self):
-        self.near(self.tester, "focused", r"`fullSuite: focused`", r"focused tests once",
-                  r"direct importers", r"focused record")
-        self.near(self.tester, "escape", r"cannot list the importers", r"run the full suite instead")
-        for case in (r"test infrastructure", r"gitignored input", r"the environment"):
-            self.near(self.tester, f"escalation {case}", r"cannot list the importers", case,
-                      r"run the full suite instead", window=300)
-        self.near(self.tester, "record format", r"Focused record: tree <hash>", r"scope:")
-        self.near(self.tester, "default full", r"`fullSuite: required`, or no value",
-                  r"full suite once")
+    def test_tester_runs_affected_tests_through_the_tool(self):
+        self.near(self.tester, "affected", r"After your \*\*final\*\* change, run the \*\*affected tests once\*\*",
+                  r"`sdd-test-run.py run --affected")
+        self.near(self.tester, "not default", r"full-suite run per task is \*\*not\*\* the default")
+        self.near(self.tester, "no selector", r"declares no `Affected tests command:`", r"`--paths",
+                  r"direct importers")
+        self.near(self.tester, "escape", r"cannot list the importers, use `--full`")
+        self.near(self.tester, "record format", r"Test record:", r"scope affected / paths / full",
+                  r"memory retries", r"<platform>")
+        self.near(self.tester, "memory", r"`MEMORY`", r"never as a pass")
+
+    def test_tests_are_portable_across_platforms(self):
+        self.near(self.tester, "portable", r"Portable tests", r"macOS, Linux", r"Windows")
+        self.near(self.tester, "proc", r"Do not read `/proc`")
+        self.near(self.tester, "crlf", r"Do not depend on line endings", r"`core.autocrlf=true`")
+        self.near(self.tester, "posix", r"Do not assume a POSIX-only module", r"fake", r"skipif")
+        self.lacks(self.tester, r"(may|can|should) read `/proc`", "procfs allowed")
 
     def test_each_new_test_names_the_wrong_result_it_rejects(self):
         self.near(self.tester, "rejects", r"Each new test names the wrong result it rejects")
@@ -169,7 +158,7 @@ class CodexReviewTest(Base):
     """PR #26 Codex review: the unit-repair scope reaches every stage; a guard proof isolates effects."""
 
     def test_unit_repair_scope_reaches_every_stage(self):
-        self.near(self.orch, "scope", r"`unitRepair` scope", r"`awaiting_candidate` tasks, their files, and their requirements")
+        self.near(self.orch, "scope", r"`unitRepair` scope", r"every task of the feature", r"their\s+files and their requirements")
         self.near(self.orch, "stages", r"Pass `unitRepair` to", r"executor, tester, validator and reviewers")
         self.near(self.orch, "outside", r"change outside `unitRepair` stays scope creep")
         self.near(self.validator, "validator", r"inside the `unitRepair` scope", r"is not scope creep",
@@ -186,13 +175,12 @@ class CodexReviewTest(Base):
 
 
 class ValidatorTest(Base):
-    def test_focused_record_is_valid_only_on_a_marked_task(self):
-        self.near(self.validator, "focused valid", r"focused record", r"valid only when",
-                  r"exact line `\*\*Candidate:\*\* no` and the orchestrator passed `fullSuite: focused`")
-        self.lacks(self.validator, r"Candidate:\*\* no` or the orchestrator", "and became or")
-        self.near(self.validator, "hash and pass", r"focused record's tree hash must match",
-                  r"result must be PASS")
-        self.near(self.validator, "else fail", r"In any other case", r"missing\s+suite record", r"FAIL")
+    def test_validator_checks_the_test_record_covers_the_diff(self):
+        self.near(self.validator, "record", r"tester's \*\*test record\*\*")
+        self.near(self.validator, "valid", r"valid only when all of these hold", r"`result` is `PASS`",
+                  r"every file in the\s+task's diff", r"`changed` list", window=400)
+        self.near(self.validator, "fail", r"`MEMORY` or `VOID` result", r"misses a file of the diff", r"FAIL")
+        self.near(self.validator, "enough", r"affected scope is enough", r"Feature Review Gate")
 
     def test_validator_checks_test_quality(self):
         self.near(self.validator, "quality", r"name the wrong result it rejects",
@@ -201,9 +189,10 @@ class ValidatorTest(Base):
 
 
 class ExecutorTest(Base):
-    def test_candidate_retry_may_fix_the_unit(self):
-        self.near(self.executor, "unit fix", r"full-suite failure", r"may fix any file of the",
-                  r"`awaiting_candidate` tasks", r"`Files Changed`")
+    def test_repair_retry_may_fix_the_unit(self):
+        self.near(self.executor, "unit fix", r"red full suite", r"may fix any file of the tasks",
+                  r"`unitRepair` scope")
+        self.near(self.executor, "no full suite", r"Do \*\*not\*\* run the full suite", r"affected tests")
 
 
 class TasksAgentTest(Base):
@@ -212,33 +201,25 @@ class TasksAgentTest(Base):
                   r"one task")
         self.near(self.tasks, "why", r"leave the suite\s+red or the path unusable")
 
-    def test_candidate_marks_are_narrow_and_default_to_candidate(self):
-        self.near(self.tasks, "mark", r"Every task is a candidate unless its block has the line",
-                  r"`\*\*Candidate:\*\* no`")
-        for cond in (r"lists it on its `Depends:` line", r"no `Contract:` interface",
-                     r"no file on a `Shared:` line", r"no test infrastructure",
-                     r"not the last task of the feature"):
-            self.near(self.tasks, f"condition {cond}", r"Write `no` only when all of these hold", cond,
-                      window=700)
-        self.near(self.tasks, "unsure", r"When unsure, omit the line", r"candidate")
-        self.near(self.tasks, "user", r"user approves the marks")
-
-
-class CheckerTest(Base):
-    def test_checker_flags_an_uncovered_focused_task(self):
-        self.near(self.checker, "marks", r"Candidate marks", r"flag it when", r"last\s+task",
-                  r"`Depends:` line", r"`Contract:` or `Shared:` line")
-        self.lacks(self.checker, r"(accept|allow|pass) it when", "checker accepts")
+    def test_no_candidate_marks(self):
+        self.near(self.tasks, "scope", r"Test scope", r"only the tests that its changes affect",
+                  r"full suite runs once per feature")
+        self.near(self.tasks, "no mark", r"do not write a `Candidate:` line")
+        self.lacks(self.tasks, r"Write `no` only when", "old candidate mark rule")
+        self.lacks(self.checker, r"Candidate marks", "checker still audits candidate marks")
 
 
 class ClaudeMdTest(Base):
-    def test_global_rule_states_the_candidate_policy(self):
-        self.near(self.claude, "bullet", r"One full suite per candidate", r"`Candidate: no`",
-                  r"focused tests", r"`awaiting_candidate`")
-        self.near(self.claude, "always", r"always run\s+the full suite")
-        self.near(self.claude, "completion", r"next full-suite PASS on a tree that holds its commit")
-        self.near(self.claude, "always cases", r"a retry", r"no candidate after it", r"always run")
-        self.near(self.claude, "quality", r"names the wrong\s+result it rejects")
+    def test_global_rule_states_the_test_scope_policy(self):
+        self.near(self.claude, "bullet", r"Affected tests per task, one full suite per feature",
+                  r"sdd-test-run\.py run --affected")
+        self.near(self.claude, "widen", r"widens to the full suite", r"test infrastructure", r"lockfile")
+        self.near(self.claude, "red", r"red full suite starts a\s+repair", r"every\s+task of the feature")
+        self.near(self.claude, "quality", r"names the wrong result it\s+rejects")
+        self.near(self.claude, "portable", r"passes on macOS, Linux\s+and Windows")
+        self.near(self.claude, "memory", r"Memory-safe test runs", r"half the workers", window=300)
+        self.near(self.claude, "windows", r"`python3` is often a broken alias on Windows", r"`py -3`")
+        self.lacks(self.claude, r"One full suite per candidate", "old candidate bullet")
 
 
 if __name__ == "__main__":

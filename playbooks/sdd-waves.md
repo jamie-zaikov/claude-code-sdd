@@ -12,8 +12,7 @@ Run a wave of tasks A < B (tasks.md order) only when **all** hold; otherwise run
 
 1. `tech.md` declares `Task waves: 2`. Absent means off.
 2. Code track; neither task mutates a live system; neither is `deferred`.
-3. Both are dependency-ready (every task each `Depends:` line names is `complete` or
-   `awaiting_candidate`), and neither
+3. Both are dependency-ready (every task each `Depends:` line names is `complete`), and neither
    depends on the other. A task without a `Depends:` line depends on every earlier task, so it is
    never in a wave as task B.
 4. Their declared sets are disjoint: `Files:` ∪ `Shared:` of A against those of B, as paths and
@@ -62,13 +61,14 @@ the two. Record `wave: { tasks, base, attempt }` in the state file. On resume, r
 1. github-agent `wave-land`. It builds the candidate from base + A + B (exit 1 on a conflict, a
    stale checkout, or a collision with any file on disk — ignored files included) and writes it into
    the main checkout as uncommitted changes. From here the candidate is ordinary uncommitted work.
-2. **Suite, once.** Launch the task-tester of A with `mode: suite-only`: it writes nothing, runs
-   the full suite once, and records the tree hash before and after; a different hash voids the
-   run. That is the batch's one suite record.
+2. **Tests, once.** Launch the task-tester of A with `mode: affected-only`: it writes nothing, runs
+   `sdd-test-run.py run --affected` once over the changes of both tasks (the tool widens to the full
+   suite on its own rules), and records the tree hash before and after; a different hash voids the
+   run. That is the batch's one test record.
 3. **Gates, concurrently, in one message:** task-validator A and B; code-reviewer A and B and
    security-reviewer A and B in `mode: task`, each over its own frozen diff
    (`git diff <base> <refs .../task-<N>>`) with the other task's diff as seam context. All read the
-   same tree and share the one suite record. Isolated results from §3 are early evidence only; no
+   same tree and share the one test record. Isolated results from §3 are early evidence only; no
    verdict comes from a worktree.
 4. **Evidence record** `spec-memory/waves/<A>-<B>-a<k>.json`: base, both refs, the candidate tree
    hash (`sdd-tree-hash.py`), the spec revision (`sdd-wave.py spec-rev` — blind to checkbox state
@@ -79,14 +79,13 @@ the two. Record `wave: { tasks, base, attempt }` in the state file. On resume, r
 - **Both pass every gate** → github-agent `commit` task A by its explicit paths, then task B by
   its explicit paths (each message ends `SDD-Task: <N>`). Then `wave-verify --gated-tree <the
   candidate tree hash the gates judged>`: exit 1 means a gated path is not in HEAD — halt and report;
-  never mark the tasks complete. Then mark both complete — and every `awaiting_candidate` task, whose
-  commit the candidate holds (the orchestrator's *Candidates* rule) — and github-agent `wave-discard`.
+  never mark the tasks complete. Then mark both complete and github-agent `wave-discard`.
 - **A blocking result** → in-attempt repair (playbook *In-attempt repair*), **one task at a time**,
   never two repair executors at once. Before each repair write, github-agent `wave-snapshot`. The
   repair executor writes only paths its task owns; after each repair run `sdd-wave.py strays` — any
   path it lists is outside both tasks' ownership — a repair out of scope, or a file the user or a
-  test run left behind: report it to the user (never touch it) and fall back (§6). After each repair: the suite runs once more
-  (`mode: suite-only`), the repaired task's validator re-runs in full, and **all** reviewers of
+  test run left behind: report it to the user (never touch it) and fall back (§6). After each repair: the affected tests run once more
+  (`mode: affected-only`, with `--also <the tests that failed>`), the repaired task's validator re-runs in full, and **all** reviewers of
   both tasks re-run in `mode: delta` over the repair diff (the other task's reviewers judged it as
   seam context). The other task's validator re-runs when the repair touched its requirements' scope
   or the suite result changed; otherwise its verdict is reused with the reason recorded.

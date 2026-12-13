@@ -130,14 +130,15 @@ github-agent. If you need one, say so in your summary.
 ### Test Runs
 
 While you work, run **targeted** tests only — the tests for the modules you touched (by path or
-`-k`). Do **not** run the full suite: the tester runs it once, after its final change, and records
-the result as the suite record. You may run the full suite once at the end only when the task
-changes a shared module whose callers you cannot list; report it under `Notes` if you do. On a
-`Candidate: no` task, list under `Notes` the modules you changed and their direct importers — the
-tester runs those focused tests, and the full suite runs at the unit's candidate.
+`-k`). Do **not** run the full suite: the tester runs the task's affected tests once, after its
+final change, and the full suite runs once per feature, at the Feature Review Gate. To see the
+affected scope, run `python3 ~/.claude/tools/sdd-test-run.py select` (it prints the selection and
+runs no test). List under `Notes` the modules you changed and their direct importers, so the tester
+can name the scope when the project has no selector. On Windows run the tools with `py -3` (or
+`python`), not `python3`.
 
-On a retry after a **full-suite failure**, you may fix any file of the `awaiting_candidate` tasks
-the orchestrator names in the retry report. List each such file under `Files Changed` (so the
+On a retry after a **red full suite** at the Feature Review Gate, you may fix any file of the tasks
+the orchestrator names in the retry report's `unitRepair` scope. List each such file under `Files Changed` (so the
 commit holds it) and name its task under `Notes`.
 
 ### On Retry

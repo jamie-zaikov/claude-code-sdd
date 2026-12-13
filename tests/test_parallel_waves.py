@@ -181,8 +181,9 @@ class TestSignalTest(Base):
         self.near(self.claude, "CLAUDE.md", r"test file", r"warning only", r"never blocks")
         self.lacks(self.claude, r"test file[^.]{0,60}\b(is High|blocks the task)", "CLAUDE.md inverted")
 
-    def test_one_suite_run_per_accepted_candidate(self):
-        self.near(self.orch, "D7", r"once per accepted candidate", r"wave batch")
+    def test_one_test_run_per_wave_and_one_full_suite_per_feature(self):
+        self.near(self.orch, "D7", r"one affected-tests run over the changes of both\s+tasks")
+        self.near(self.orch, "feature", r"full suite runs \*\*once per feature\*\*")
         self.lacks(self.orch, r"at\s+least once per task", "old per-task wording")
         self.near(self.orch, "feature review reuse", r"equals the suite record's",
                   r"no stage declared a changed gitignored input or environment", r"do not run the suite again",
@@ -238,8 +239,8 @@ class WavePlaybookTest(Base):
 
     def test_freeze_before_land_and_one_candidate(self):
         self.near(self.pb, "freeze", r"Freeze", r"no writer\s+may still run")
-        self.near(self.pb, "suite-only", r"`mode: suite-only`", r"writes nothing", r"full suite once",
-                  r"before and after")
+        self.near(self.pb, "affected-only", r"`mode: affected-only`", r"writes nothing",
+                  r"`sdd-test-run.py run --affected` once", r"before and after", window=300)
         self.near(self.pb, "no isolated pass", r"no\s+verdict comes from a worktree")
 
     def test_commit_is_verified_against_the_gated_tree(self):

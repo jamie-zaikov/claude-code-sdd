@@ -39,6 +39,18 @@
 ## Testing
 <!-- Framework, conventions, directory structure, how to run tests -->
 <!-- Example: "pytest in tests/, mirror source structure, run with `pytest -v`" -->
+<!-- The test settings that ~/.claude/tools/sdd-test-run.py reads. Every task runs only its
+     affected tests; the full suite runs once per feature, at the feature review. -->
+<!-- - Test command: `uv run pytest -q -n {workers}`   ({workers} = the memory-sized count) -->
+<!-- - Affected tests command: `uv run python -m scripts.select_tests --changed {files}`
+       (prints one test path or node id a line; printing the whole-suite path means "all") -->
+<!-- - Affected tests whole suite: tests -->
+<!-- - Full suite triggers: tests/fixtures/**, data/schema/*.json   (extra globs; conftest.py,
+       pytest config and lockfiles always trigger the full suite) -->
+<!-- - Test worker memory: 1024        (MiB one test worker needs; measure the peak once) -->
+<!-- - Test memory reserve: 2048       (MiB kept free for the OS and other work) -->
+<!-- - Test workers max: 8 -->
+<!-- - Test serial workers: 0          (the {workers} value of a serial run; 0 for pytest-xdist) -->
 
 ## Dependencies
 <!-- Package manager, how to add dependencies, any restrictions -->

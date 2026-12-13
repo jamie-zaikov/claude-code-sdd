@@ -106,19 +106,19 @@ class SuiteRecordTest(Base):
     TREE = r"python3 ~/\.claude/tools/sdd-tree-hash\.py"
 
     def test_orchestrator_defines_suite_record_with_temp_index(self):
-        self.has(self.impl, r"Suite record \(one full run per tree\)", "suite record")
+        self.has(self.impl, r"Records and reuse\.", "suite record")
         self.has(self.impl, self.TREE, "suite record tree hash")
         self.has(self.impl, r"real index is never\s+touched", "suite record read-only")
 
-    def test_tester_runs_full_suite_once_after_final_change(self):
+    def test_tester_runs_affected_tests_once_after_final_change(self):
         tester = read("agents/task-tester.md")
-        self.has(tester, r"After your \*\*final\*\* change, run the \*\*full suite once\*\*", "tester")
+        self.has(tester, r"After your \*\*final\*\* change, run the \*\*affected tests once\*\*", "tester")
         self.has(tester, self.TREE, "tester tree hash")
-        self.has(tester, r"Suite record: tree <hash>", "tester summary")
+        self.has(tester, r"Test record: <record path>", "tester summary")
 
     def test_validator_reuses_record_and_never_stages(self):
         validator = read("agents/task-validator.md")
-        self.has(validator, r"suite record", "validator")
+        self.has(validator, r"test record", "validator")
         self.has(validator, self.TREE, "validator tree hash")
         self.has(validator, r"never stage into the real index", "validator read-only")
 
@@ -269,7 +269,7 @@ class OvernightReviewFixesTest(Base):
         gate = section(self.orch, "Feature Review Gate (runs automatically after the last task completes, before `complete`)")
         self.has(gate, r"Overnight: stop here\.\*\* If `overnightAuthorization` is set, do \*\*not\*\* publish", "gate PASS")
         self.has(gate, r"If `overnightAuthorization` is set, do \*\*not\*\* ask", "gate FAIL")
-        self.has(self.impl, r"Stopped because: <all tasks complete \| no runnable task \| unverified commits \| user \| off>", "template")
+        self.has(self.impl, r"Stopped because: <all tasks complete \| no runnable task \| out of memory \| user \| off>", "template")
         self.has(self.impl, r"^## Feature review$", "template section")
 
     def test_material_amendment_always_parks(self):
@@ -287,7 +287,7 @@ class OvernightReviewFixesTest(Base):
         self.has(self.impl, r"reset its `retryCount` to 0 only when the\s+user explicitly asks", "retry reset")
         self.has(self.impl, r"cannot run while any task is `deferred`", "feature review waits")
         state = section(self.orch, "State File Management")
-        self.has(state, r"`pending`, `in_progress`, `awaiting_candidate`, `complete`, or\s+`deferred`", "status vocabulary")
+        self.has(state, r"`pending`, `in_progress`, `complete`, or\s+`deferred`", "status vocabulary")
 
     def test_convergence_identity_is_defined(self):
         self.has(self.impl, r"A finding's identity is \*\*`\(stage, file path, requirement id or the reviewer's finding title\)`\*\*", "identity")
@@ -455,7 +455,7 @@ class RoundTwoProseTest(Base):
 class ClaudeMdSummaryTest(unittest.TestCase):
     def test_claude_md_summarizes_the_rules(self):
         text = read("CLAUDE.md")
-        for pat in (r"Only Critical/High block", r"One full suite run per tree", r"Retry by convergence",
+        for pat in (r"Only Critical/High block", r"Affected tests per task, one full suite per feature", r"Retry by convergence",
                     r"Preflight before an unattended run", r"Overnight mode covers implementation only"):
             self.assertRegex(text, pat)
 

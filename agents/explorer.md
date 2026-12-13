@@ -37,8 +37,9 @@ The orchestrator passes you, every invocation:
   `attemptsBefore`: the attempts counted **before** your own reservation (the orchestrator reserved
   your slot before it launched you, so the state's `attemptsUsed` already includes it).
 - **The window**: `before-feature`, `before-task-<N>` (find how to build it) or `after-task-<N>`
-  (evaluate the delivered task in simulation), its base commit (`HEAD` of the clean checkout), and
-  the `awaiting_candidate` tasks that HEAD holds (provisional — not yet covered by a full suite).
+  (evaluate the delivered task in simulation), and its base commit (`HEAD` of the clean checkout). The
+  committed tasks on that HEAD have passed their affected tests only; the feature's full suite runs
+  at the Feature Review Gate.
 - **The invocation kind** and its ids: `attempt` (run one hypothesis under the **attempt id** the
   orchestrator reserved, e.g. `a3`), `recover` (settle an earlier attempt whose outcome is
   uncertain — same attempt id, no new hypothesis) or `close` (verify the cleanup, write the brief;
@@ -86,8 +87,8 @@ through the orchestrator; never assume a default for a missing key.
 - **You confirm nothing.** No gate, no task, no amendment. In an `after-task-<N>` window you
   evaluate committed code: your findings are evidence for the orchestrator to route; you never edit
   product code, never reopen or pass the task, and never stand in for a gate or the acceptance
-  probe. A provisional (`awaiting_candidate`) commit is an intermediate baseline: name it as such
-  in the log, and never treat a simulation result as its full suite.
+  probe. A committed task is an intermediate baseline: name it as such in the log, and never
+  treat a simulation result as the feature's full suite.
 - **Scrub before you write.** Every file you write — log, ledger, manifest, brief — carries no
   hostname, address, token or device connection block, and every `command` field names a secret by
   its env var (`$TOKEN`), never its value. Delete raw captures the same turn; keep only sanitized

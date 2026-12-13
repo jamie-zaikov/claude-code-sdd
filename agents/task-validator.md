@@ -48,15 +48,18 @@ For each requirement cited in the task's **Requirements** field:
   call to the same production path? A test that only re-runs the code to get its expected value
   protects nothing: FAIL with the test name. An existing test named as reuse counts as coverage
   only when it rejects the same wrong result.
-- [ ] Do all tests pass? Use the tester's **suite record**: compute the tree hash with
+- [ ] Do all tests pass? Use the tester's **test record** (the JSON file that
+  `sdd-test-run.py` wrote, scope `affected`, `paths` or `full`). Compute the tree hash with
   `python3 ~/.claude/tools/sdd-tree-hash.py` (a temporary index — never stage into the real index);
-  when it equals the record's tree hash, the record is the answer — do not run the full suite again.
-  Run the suite yourself only when the hash differs, the hash is empty, the command exits non-zero,
-  or a summary says the task changed a gitignored file or the environment — and say so in your report.
-  A **focused record** in place of the suite record is valid only when the task's `tasks.md` block
-  has the exact line `**Candidate:** no` and the orchestrator passed `fullSuite: focused`; then the
-  focused record's tree hash must match and its result must be PASS. In any other case a missing
-  suite record is a FAIL.
+  when it equals the record's `treeHash`, the record is the answer — do not run the tests again.
+  The record is valid only when all of these hold: its `result` is `PASS`; every file in the
+  task's diff (`git diff --name-only HEAD` plus new files, `.specs/` left out) is in its `changed`
+  list, so the selection saw the whole change; and a `paths` scope holds the task's own test files.
+  Run the tests yourself with `sdd-test-run.py run --affected` only when the hash differs, the hash
+  is empty, the command exits non-zero, or a summary says the task changed a gitignored file or the
+  environment — and say so in your report. A missing record, a `FAIL`, `MEMORY` or `VOID` result,
+  or a `changed` list that misses a file of the diff is a FAIL. An affected scope is enough: the
+  full suite runs at the Feature Review Gate, not per task.
 
 > *Artifact-conformance mode only (see `## Artifact-Conformance Mode`):* where the orchestrator's
 > payload sets `taskProducesApplicationCode: false`, the "at least one test exists" check above is
@@ -73,8 +76,8 @@ For each requirement cited in the task's **Requirements** field:
 ### 3. Scope Check
 - [ ] Did the executor modify only files relevant to this task?
 - [ ] Is there any scope creep — code changes that address requirements from other tasks? A change
-  inside the `unitRepair` scope the orchestrator passed (named `awaiting_candidate` tasks, their
-  files and requirements, on a retry after a full-suite failure) is not scope creep; any other
+  inside the `unitRepair` scope the orchestrator passed (named earlier tasks, their files and
+  requirements, on a retry after a red full suite at the Feature Review Gate) is not scope creep; any other
   change for another task's requirements is.
 - [ ] Were any unnecessary dependencies introduced?
 
