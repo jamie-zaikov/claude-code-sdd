@@ -33,6 +33,7 @@ SOURCES = (
     ("playbooks", "playbooks", "*.md"),
     ("tools", "tools", "*.py"),
     ("hooks", "hooks", "secret*.py"),  # secret-guard.py, secret-redact.py, secret_guard_inert.py
+    ("hooks", "hooks", "question-check.py"),
 )
 
 

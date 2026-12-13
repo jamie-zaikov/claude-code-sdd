@@ -109,3 +109,14 @@ printf '%s' '{"tool_name":"Bash","tool_response":{"stdout":"k=ghp_ABCDEFGHIJKLMN
 
 The full suite covers both tools: `tests/test_secret_guard_powershell.py` and
 `tests/test_windows_install.py` (which runs the exact commands from a generated `settings.json`).
+
+## Question check (separate opt-in)
+
+**`question-check.py`** — PreToolUse (`AskUserQuestion`). Not a secret safeguard: it enforces the
+plain-terms rule of `CLAUDE.md` (Communication Style). It sends an `AskUserQuestion` call back, with
+the reason, when a question, header or option holds a lone spec id (`FR-12`, `OQ-D3`, `DD-4`; an id
+in parentheses after plain words passes), or when one-by-one mode is on and the call holds more than
+one question. `/sdd-one-by-one on | off | status` sets the mode (the file `~/.claude/sdd-question-mode`).
+The installer asks for it after the pre-push hook (`--question-check` / `--no-question-check`); it
+fails open on malformed input. `install.py --verify` checks the secret safeguards only, not this
+entry; the installer's own self-test checks it when it registers it.
