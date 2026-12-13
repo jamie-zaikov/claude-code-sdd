@@ -46,6 +46,7 @@ playbooks/                # Procedures the orchestrator reads on demand (install
 
 hooks/                    # Secret-handling safeguards (installer opt-in — see hooks/README.md)
   secret-guard.py         # PreToolUse (Bash|PowerShell): blocks secret dumps, allows sanctioned use
+  question-check.py       # PreToolUse (AskUserQuestion): sends back lone ids; one question per call in one-by-one mode
   secret-redact.py        # PostToolUse (Bash|PowerShell): scrubs secret-shaped strings from output
 
 install.py, uninstall.py  # All installer logic (stdlib Python >= 3.9), core in sdd_install/

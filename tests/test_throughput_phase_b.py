@@ -122,6 +122,8 @@ class TesterTest(Base):
         self.near(self.tester, "record format", r"Test record:", r"scope affected / paths / full",
                   r"memory retries", r"<platform>")
         self.near(self.tester, "memory", r"`MEMORY`", r"never as a pass")
+        self.near(self.tester, "heartbeat", r"Pass `--heartbeat <your status file>` on every run",
+                  r"never reads the run as a stall", window=300)
 
     def test_tests_are_portable_across_platforms(self):
         self.near(self.tester, "portable", r"Portable tests", r"macOS, Linux", r"Windows")

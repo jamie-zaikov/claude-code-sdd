@@ -4,7 +4,7 @@
     sdd-test-run.py workers [-C DIR]                       -> the worker plan as JSON, exit 0
     sdd-test-run.py select  [-C DIR] [--changed F...]      -> the affected selection as JSON
     sdd-test-run.py run     [-C DIR] (--affected [--changed F...] | --full | --paths P...)
-                            [--also P...] [--record PATH] [--lock-wait S]
+                            [--also P...] [--record PATH] [--lock-wait S] [--heartbeat FILE]
 
 Settings come from `.specs/steering/tech.md`, as list lines (`- Key: value`, backticks optional):
 
@@ -34,6 +34,10 @@ a memory failure, and a serial run counts as one only on an out-of-memory exit s
 per host goes at a time (an operating-system file lock); a second run waits (`--lock-wait`, default
 540 s, below the 600 s limit of an agent's foreground command).
 
+Heartbeat. A full suite can run for longer than the orchestrator's staleness window (a LAW suite on
+WSL takes 21-23 min), while the agent's status file does not change. `--heartbeat FILE` touches the
+file's modification time every 60 s while the tests run, so a long run never reads as a stall.
+
 The record (`--record`, JSON) holds the scope, the changed files, the selection, the platform, the
 attempts and the tree hash before and after. Exit codes: 0 PASS; 1 FAIL; 2 usage or configuration
 error; 3 MEMORY (memory failure even serial); 4 VOID (the tree changed during the run); 5 the host
@@ -53,6 +57,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path, PurePosixPath
 
@@ -207,6 +212,30 @@ def memory_failure(code: int, output: str, serial: bool) -> bool:
     return code != 0 and not serial and bool(WORKER_CRASH.search(output))
 
 
+class Heartbeat:
+    """Touch `path` every `interval` seconds until stopped; a missing path is left alone."""
+
+    def __init__(self, path: Path | None, interval: float = 60.0):
+        self.path, self.interval = path, interval
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._beat, daemon=True)
+
+    def _beat(self) -> None:
+        while not self.stop.wait(self.interval):
+            try:
+                os.utime(self.path)  # type: ignore[arg-type]
+            except OSError:
+                pass
+
+    def __enter__(self) -> "Heartbeat":
+        if self.path is not None:
+            self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.stop.set()
+
+
 def attempt(argv: list[str], top: Path, log: Path, lock_fd: int) -> tuple[int, str]:
     lines: list[str] = []
     extra: dict = {}
@@ -235,14 +264,16 @@ def worker_plan(cfg: dict) -> dict:
             "workers": plan_workers(cores, avail, cfg["per_worker"], cfg["reserve"], cfg["max"])}
 
 
-def run(top: Path, cfg: dict, sel: dict, record_path: Path | None, lock_wait: float) -> int:
+def run(top: Path, cfg: dict, sel: dict, record_path: Path | None, lock_wait: float,
+        heartbeat: Path | None = None) -> int:
     if not cfg["command"]:
         raise ConfigError("tech.md has no `Test command:` line")
     started = time.time()
     record = {"schema": "sdd-test-record", "version": 1, "scope": sel["scope"], "why": sel["why"],
               "changed": sel.get("changed", []), "selection": sel["paths"], "attempts": []}
     log = Path(tempfile.mkstemp(prefix="sdd-test-run-", suffix=".log")[1])
-    with HostLock(wait_seconds=lock_wait) as lock:
+    beat_every = float(os.environ.get("SDD_HEARTBEAT_SECONDS", "60"))
+    with Heartbeat(heartbeat, beat_every), HostLock(wait_seconds=lock_wait) as lock:
         plan = worker_plan(cfg)
         record.update(plan=plan, lockWaitSeconds=round(lock.waited, 1), log=str(log))
         record["treeHash"] = identity(top)
@@ -300,6 +331,7 @@ def main(argv=None) -> int:
     run_p.add_argument("--also", nargs="+", default=[])
     run_p.add_argument("--record")
     run_p.add_argument("--lock-wait", type=float, default=540)
+    run_p.add_argument("--heartbeat", help="a file whose mtime is refreshed every 60 s during the run")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):  # a Windows pipe uses the ANSI code page
         sys.stdout.reconfigure(errors="replace")
@@ -324,7 +356,8 @@ def main(argv=None) -> int:
         else:
             sel = select(top, cfg, files, args.also)
         sel["changed"] = files
-        return run(top, cfg, sel, Path(args.record) if args.record else None, args.lock_wait)
+        return run(top, cfg, sel, Path(args.record) if args.record else None, args.lock_wait,
+                   Path(args.heartbeat) if args.heartbeat else None)
     except (ConfigError, TreeError, ValueError) as exc:
         print(f"sdd-test-run: {exc}", file=sys.stderr)
         return EXIT_USAGE

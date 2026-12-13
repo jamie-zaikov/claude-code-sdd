@@ -10,6 +10,7 @@ Destination: --claude-home PATH, else $CLAUDE_CONFIG_DIR, else ~/.claude (shared
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -35,8 +36,13 @@ def parse_args(argv):
     p = argparse.ArgumentParser(description="Install the SDD framework for Claude Code.")
     p.add_argument("--claude-home", help="destination (default: $CLAUDE_CONFIG_DIR or ~/.claude)")
     p.add_argument("-y", "--yes", action="store_true",
-                   help="non-interactive: enable secret handling and the pre-push hook, keep a "
+                   help="non-interactive: enable secret handling, the pre-push hook and the question check, keep a "
                         "differing CLAUDE.md, never edit a shell profile (flags below override)")
+    p.add_argument("--question-check", dest="question_check", action="store_true", default=None,
+                   help="install the question-check hook (plain terms in AskUserQuestion) without asking")
+    p.add_argument("--no-question-check", dest="question_check", action="store_false",
+                   help="skip the question-check hook (--no-hooks skips it too, unless "
+                        "--question-check is given)")
     p.add_argument("--hooks", dest="hooks", action="store_true", default=None,
                    help="enable the secret-handling safeguards without asking")
     p.add_argument("--no-hooks", dest="hooks", action="store_false",
@@ -64,6 +70,23 @@ def decide(flag, assume_yes, prompt, default_yes):
     return yes(ask(prompt, "n"))
 
 
+def check_question(argv) -> list:
+    """Run the question-check hook on one bad and one good question; return the problems."""
+    def decision(question: str) -> bool:
+        payload = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [
+            {"question": question, "header": "Check", "multiSelect": False,
+             "options": [{"label": "Yes", "description": "Go on."},
+                         {"label": "No", "description": "Stop."}]}]}}
+        proc = subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True)
+        return '"deny"' in proc.stdout
+    problems = []
+    if not decision("Does FR-12 still hold?"):
+        problems.append("a question with a lone id was not denied")
+    if decision("Does the lock timeout rule (FR-12) still hold?"):
+        problems.append("a question with an explained id was denied")
+    return problems
+
+
 def hook_python() -> str:
     """The absolute interpreter the hooks run with: this interpreter, via a stable PATH name if any."""
     exe = sys.executable
@@ -82,6 +105,7 @@ class Installer:
         self.home = resolve_claude_home(args.claude_home)
         self.manifest = load_manifest(self.home) or new_manifest()
         self.protected = None  # None = not requested, True = verified, False = failed
+        self.settings_saved = False  # settings.json.bak already written in this run
 
     # ---- file copies --------------------------------------------------------
     def record(self, dest: Path) -> None:
@@ -173,6 +197,8 @@ class Installer:
         current, original_text = sdd_settings.load(path)
         new, added = sdd_settings.merge(current, python, hooks_dir)
         backup = sdd_settings.save(path, new, original_text)
+        self.settings_saved = (self.settings_saved or original_text is None
+                               or sdd_settings.dumps(new) != original_text)
         owned = self.manifest["deny_added"]
         owned.extend(r for r in added if r not in owned)
         written, _ = sdd_settings.load(path)
@@ -185,6 +211,37 @@ class Installer:
         else:
             ok(f"Deny rules + hooks already registered in {path} (unchanged).")
         ok(f"Hooks verified: exact registered commands deny dumps and redact output (interpreter: {python}).")
+        line()
+
+    # ---- question check -------------------------------------------------------
+    def install_question_check(self) -> None:
+        info("Question check (plain terms in every question to you)...")
+        line("\n  This installs a hook that checks each AskUserQuestion call before you see it. It\n"
+             "  sends back a question that holds a lone id (for example FR-12), and, in one-by-one\n"
+             "  mode (/sdd-one-by-one on), a call that holds more than one question.\n"
+             f"  It edits {self.home / 'settings.json'} (a backup is written) and is idempotent.\n")
+        flag = self.args.question_check
+        if flag is None and self.args.hooks is False:
+            flag = False  # --no-hooks means no hooks at all, unless --question-check says otherwise
+        if not decide(flag, self.args.yes, "  Enable the question check now? (y/N) ", True):
+            info("Question check skipped. Enable later by re-running with --question-check.")
+            line()
+            return
+        hooks_dir = self.home / "hooks"
+        dest = hooks_dir / sdd_settings.QUESTION_HOOK
+        copy_file(ROOT / "hooks" / sdd_settings.QUESTION_HOOK, dest, executable=True)
+        self.record(dest)
+        python = hook_python()
+        problems = check_question([python, str(dest)])
+        if problems:
+            raise InstallError("question-check self-test failed:\n  - " + "\n  - ".join(problems))
+        path = self.home / "settings.json"
+        current, original_text = sdd_settings.load(path)
+        new = sdd_settings.merge_question(current, python, hooks_dir)
+        changed = sdd_settings.dumps(new) != original_text
+        sdd_settings.save(path, new, original_text, backup_now=not self.settings_saved)
+        self.settings_saved = self.settings_saved or original_text is None or changed
+        ok(f"Question check registered in {path}" + ("." if changed else " (unchanged)."))
         line()
 
     # ---- pre-push hook --------------------------------------------------------
@@ -334,6 +391,7 @@ class Installer:
             self.install_claude_md()
             self.install_secret_handling()
             self.install_pre_push()
+            self.install_question_check()
         except InstallError as e:
             err(str(e))
             if self.protected is False:

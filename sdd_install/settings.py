@@ -19,6 +19,10 @@ GUARD = "secret-guard.py"
 REDACT = "secret-redact.py"
 # event -> managed hook script filename
 MANAGED_HOOKS = {"PreToolUse": GUARD, "PostToolUse": REDACT}
+# The question check (plain-terms rule for AskUserQuestion). Its own opt-in and its own matcher;
+# the secret-handling merge never touches it, and `unmerge` removes it too.
+QUESTION_HOOK = "question-check.py"
+QUESTION_MATCHER = "AskUserQuestion"
 # Modules a hook imports from its own folder; copied with the hooks, never registered.
 HOOK_SUPPORT = ("secret_guard_inert.py",)
 
@@ -137,6 +141,26 @@ def merge(settings: dict, python: str, hooks_dir: Path) -> Tuple[dict, List[str]
     return new, added
 
 
+def merge_question(settings: dict, python: str, hooks_dir: Path) -> dict:
+    """Return settings with exactly one question-check entry (PreToolUse, AskUserQuestion)."""
+    new = copy.deepcopy(settings)
+    hooks = new.setdefault("hooks", {})
+    slot = None
+    for event in list(hooks):
+        hooks[event], emptied = _strip_managed(hooks[event], QUESTION_HOOK)
+        if event == "PreToolUse":
+            slot = emptied
+        elif not hooks[event]:
+            del hooks[event]
+    group = {"matcher": QUESTION_MATCHER, "hooks": [hook_entry(python, hooks_dir / QUESTION_HOOK)]}
+    current = hooks.setdefault("PreToolUse", [])
+    if slot is not None:
+        current.insert(slot, group)
+    else:
+        current.append(group)
+    return new
+
+
 def unmerge(settings: dict, deny_owned: List[str]) -> dict:
     """Remove managed hook entries (by identity) and the deny rules this installer added."""
     new = copy.deepcopy(settings)
@@ -144,6 +168,7 @@ def unmerge(settings: dict, deny_owned: List[str]) -> dict:
     if isinstance(hooks, dict):
         for event in list(hooks):
             groups, _ = _strip_managed(hooks[event], None)
+            groups, _ = _strip_managed(groups, QUESTION_HOOK)
             if groups:
                 hooks[event] = groups
             else:
@@ -164,17 +189,19 @@ def dumps(settings: dict) -> str:
     return json.dumps(settings, indent=2) + "\n"
 
 
-def save(path: Path, new: dict, original_text: Optional[str], keep_original: bool = True) -> Optional[Path]:
+def save(path: Path, new: dict, original_text: Optional[str], keep_original: bool = True,
+         backup_now: bool = True) -> Optional[Path]:
     """Back up then atomically write. Returns the backup path (None if nothing changed/existed).
 
     `settings.json.bak` holds the content just before this write; `settings.json.sdd-orig.bak`
     holds the content before the FIRST change this installer ever made (never overwritten).
+    `backup_now=False` keeps the `.bak` of an earlier write in the same run (one run, one backup).
     """
     text = dumps(new)
     if original_text is not None and text == original_text:
         return None
     backup = None
-    if original_text is not None:
+    if original_text is not None and backup_now:
         backup = path.with_name(path.name + ".bak")
         orig = path.with_name(path.name + ".sdd-orig.bak")
         try:

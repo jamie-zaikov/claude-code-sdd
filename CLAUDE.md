@@ -326,6 +326,15 @@ the user's memory or `CLAUDE.md` turns it on by default. While it is on:
 - Never put several questions in plain text, and never put several unrelated questions in one call.
 - A question from a specialist agent is rewritten in the same shape and asked one at a time too.
 
+**The question check enforces part of this.** The installer can register a hook
+(`~/.claude/hooks/question-check.py`) that checks every `AskUserQuestion` call before the user
+sees it. It sends the call back with the reason when a question, header or option holds a lone id
+(`FR-12`, `OQ-D3`, `DD-4`; an id inside parentheses after plain words passes), and, in one-by-one
+mode, when the call holds more than one question. `/sdd-one-by-one on | off | status` sets the mode
+(the file `~/.claude/sdd-question-mode`); turn it on or off the same way when the user asks in
+their own words. When the hook sends a question back, rewrite it and ask again — never reword only
+to get past the check.
+
 **Scope.** This rule governs conversational replies to the user. It does **not** govern spec
 artifacts, code, code comments, or commit messages. Those follow the Writing Rules above. An
 agent's report to its invoker is not a reply to the user.

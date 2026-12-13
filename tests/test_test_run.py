@@ -38,6 +38,9 @@ FAKE_SUITE = textwrap.dedent("""
         print("E   AssertionError: expected MemoryError, got out of memory")
         print("1 failed, 2 passed in 0.1s")
         sys.exit(1)
+    if os.path.exists("SLOW"):
+        import time
+        time.sleep(1.5)
     if os.path.exists("TOUCH"):
         open("made-by-run.txt", "w").write("x")
     if os.path.exists("FAIL_ME"):
@@ -245,6 +248,18 @@ class RunTest(unittest.TestCase):
         proc, rec = self.repo.run_record("--affected", "--also", "tests/test_b.py",
                                          SDD_AVAILABLE_MB="5000")
         self.assertEqual(rec["selection"], ["tests/test_a.py", "tests/test_b.py"])
+
+    def test_a_long_run_refreshes_the_heartbeat_file(self):
+        # rejects: a long suite whose status file goes stale and reads as a stalled agent
+        (self.repo.root / "SLOW").write_text("")
+        status = self.repo.root.parent / f"{self.repo.root.name}-status.json"
+        status.write_text("{}")
+        self.addCleanup(status.unlink, missing_ok=True)
+        os.utime(status, (1_000_000, 1_000_000))  # an old mtime
+        proc, rec = self.repo.run_record("--full", "--heartbeat", str(status),
+                                         SDD_AVAILABLE_MB="5000", SDD_HEARTBEAT_SECONDS="0.2")
+        self.assertEqual(rec["result"], "PASS")
+        self.assertGreater(status.stat().st_mtime, 1_000_000 + 1)
 
     def test_a_held_lock_times_out(self):
         # rejects: two suite runs on one host at the same time
