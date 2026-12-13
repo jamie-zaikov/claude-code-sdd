@@ -157,6 +157,18 @@ as ordinary reply text first, then make the call with a short plain question and
 descriptions each state the effect. When the background does not fit in the call, it goes in the
 text above it — it is never cut.
 
+**Several questions — one-by-one mode.** When the user has asked for questions one by one (the
+*One-by-one questions* rule in `CLAUDE.md`), first list the topics in one line each, then ask each
+question in its own `AskUserQuestion` call ("Question 2 of 5: ..."), and wait for each answer before
+the next call. Never put several questions in plain text. When the mode is off, still put no more
+than one decision in each question; related questions may share one call.
+
+**Reports state what needs the user.** A phase summary, a halt report, a gate result and the
+overnight *Needs you* section end with a **Needs your attention** block when the user must decide or
+act: one numbered line per item, with what to do and what happens if the user does nothing. Give an
+example for each rule, finding or failure you explain — a file, a command, a value. For example:
+"The lock test fails on macOS. It reads `/proc/self/fd/3`, which only Linux has."
+
 **Self-check before sending.** Read the question as a person who saw none of the transcript. If any
 id, acronym or term needs a lookup, or any option has no stated effect, rewrite it. Clarity wins
 over brevity: a longer question answered at once is faster than a short one that comes back as

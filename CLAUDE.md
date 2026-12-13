@@ -298,6 +298,34 @@ Never use a bare id (`OQ-N7`, `DD-4`), a bare code name (`mm_cold_C`), an unexpl
 pipeline slang, or a "see X" cross-reference in a question. A specialist's open question is rewritten, never forwarded. The
 full rule is the *Asking the User* section of the orchestrator playbook.
 
+**Plain terms in every reply.** These rules hold for every reply, status report and summary, not
+only for questions:
+
+- **No acronym or id alone.** Write the full term. An id or acronym may follow in parentheses as a
+  reference: "the requirement that a lock never waits forever (FR-5.16)", not "FR-5.16 holds". A
+  term from the user's own domain (PCR, API) is fine; a term the pipeline coined (candidate,
+  golden, rider, delta re-review) gets plain words or a one-clause explanation.
+- **Give an example.** When you explain a rule, a choice, a failure or a change, add one concrete
+  example: a file, a command, a value, or a short before-and-after. For example: "Tests must not
+  read `/proc`. Before: `os.readlink('/proc/self/fd/3')`. After: keep the descriptor that `open`
+  returned."
+- **State what needs the user.** When a reply needs a decision or an action from the user, end it
+  with a block under the heading **Needs your attention**. Give one numbered line per item: what
+  the user must do or decide, and what happens if they do not. Never hide such an item inside a
+  paragraph. A reply that needs nothing from the user has no such block.
+
+**One-by-one questions.** The user can ask for questions one by one ("one by one", "ask me one at a
+time"). The mode stays on for the session until the user turns it off; a standing instruction in
+the user's memory or `CLAUDE.md` turns it on by default. While it is on:
+
+- First say how many questions there are and list their topics in one line each.
+- Ask each question in its own `AskUserQuestion` call, with one question in the call and options
+  the user selects. Put "Question 2 of 5" at the start of the question text.
+- Wait for the answer before the next call. An answer can change or remove a later question: say
+  so before you ask it.
+- Never put several questions in plain text, and never put several unrelated questions in one call.
+- A question from a specialist agent is rewritten in the same shape and asked one at a time too.
+
 **Scope.** This rule governs conversational replies to the user. It does **not** govern spec
 artifacts, code, code comments, or commit messages. Those follow the Writing Rules above. An
 agent's report to its invoker is not a reply to the user.

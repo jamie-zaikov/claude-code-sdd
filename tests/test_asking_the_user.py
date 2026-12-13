@@ -154,5 +154,42 @@ class AskingTheUserWiringTest(unittest.TestCase):
         self.assertTrue(near(style, r"Asking the User"))
 
 
+class PlainTermsAndOneByOneTest(unittest.TestCase):
+    """Every reply: no lone acronym or id, an example, a clear attention block; one-by-one questions."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.style = section(CLAUDE, "Communication Style")
+        cls.ask = section(ORCH, "Asking the User")
+
+    def test_every_reply_writes_full_terms(self):
+        # rejects: the rule narrowed back to questions only, or ids allowed to stand alone
+        self.assertTrue(near(self.style, r"Plain terms in every reply", r"not\s+only for questions"))
+        self.assertTrue(near(self.style, r"No acronym or id alone", r"Write the full term"))
+        self.assertFalse(search(self.style, r"(may|can) (use|stand) (an? )?(acronym|id) alone"))
+
+    def test_every_explanation_gives_an_example(self):
+        # rejects: explanations without a concrete case
+        self.assertTrue(near(self.style, r"Give an example", r"one concrete\s+example"))
+        self.assertTrue(near(self.ask, r"Give an\s+example for each rule, finding or failure"))
+
+    def test_attention_items_get_a_block(self):
+        # rejects: a decision the user must make hidden inside a paragraph
+        self.assertTrue(near(self.style, r"State what needs the user", r"Needs your attention",
+                             r"one numbered line per item", window=300))
+        self.assertTrue(near(self.style, r"Never hide such an item inside a\s+paragraph"))
+        self.assertTrue(near(self.ask, r"Reports state what needs the user", r"Needs your attention"))
+
+    def test_one_by_one_mode_asks_each_question_in_its_own_call(self):
+        # rejects: several questions bundled in one call or listed in text while the mode is on
+        self.assertTrue(near(self.style, r"One-by-one questions", r"stays on for the session"))
+        self.assertTrue(near(self.style, r"each question in its own `AskUserQuestion` call",
+                             r"one question in the call"))
+        self.assertTrue(near(self.style, r"Wait for the answer before the next call"))
+        self.assertTrue(near(self.style, r"Never put several questions in plain text"))
+        self.assertTrue(near(self.ask, r"one-by-one mode", r"its own `AskUserQuestion` call",
+                             r"wait for each answer", window=400))
+
+
 if __name__ == "__main__":
     unittest.main()
